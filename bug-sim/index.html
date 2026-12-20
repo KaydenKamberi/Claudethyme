@@ -39,12 +39,14 @@
         <button id="pause">pause</button>
         <button id="fast">speed ×1</button>
         <button id="reset">reset</button>
+        <button id="addp">+ predators</button>
       </div>
       <p><small>Tap/click the field to drop food. Food also grows on its own.</small></p>
     </div>
     <div class="card">
       <h2>Population</h2>
       <div class="stat"><span>bugs</span><b id="n">0</b></div>
+      <div class="stat"><span>predators</span><b id="pn">0</b></div>
       <div class="stat"><span>generation (max)</span><b id="g">0</b></div>
       <div class="stat"><span>avg speed</span><b id="sp">0</b></div>
       <div class="stat"><span>avg sight</span><b id="si">0</b></div>
@@ -57,14 +59,14 @@
     </div>
     <div class="card">
       <h2>How it works</h2>
-      <small>Each bug has three genes: <b>speed</b> (fast = burns more energy), <b>sight</b> (sees food farther away), and <b>size</b> (big = slower to starve, costs more to move). Eat enough and you split in two; the baby's genes drift a little. Color shows the genes: red = speed, green = sight, blue = size. Watch which kind takes over.</small>
+      <small>Each bug has three genes: <b>speed</b> (fast = burns more energy), <b>sight</b> (sees food farther away), and <b>size</b> (big = slower to starve, costs more to move). Eat enough and you split in two; the baby's genes drift a little. Color shows the genes: red = speed, green = sight, blue = size. Watch which kind takes over.<br><br><b style="color:#ff5a3c">Predators</b> (red arrows, added day 2) hunt bugs and evolve their own speed and sight. Bugs with good sight spot them and run. Hit “+ predators” once the bugs settle and watch the graph: green = bugs, red = predators.</small>
     </div>
   </div>
 </div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 const W=cv.width,H=cv.height;
-let bugs=[],food=[],t=0,paused=false,speed=1,hist=[];
+let bugs=[],preds=[],food=[],t=0,paused=false,speed=1,hist=[],phist=[];
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function mkBug(x,y,genes,gen){
@@ -75,7 +77,7 @@ function mutate(g){
   return {speed:m(g.speed),sight:m(g.sight),size:m(g.size)};
 }
 function reset(){
-  bugs=[];food=[];t=0;hist=[];
+  bugs=[];preds=[];food=[];t=0;hist=[];phist=[];
   for(let i=0;i<30;i++)bugs.push(mkBug(rnd(0,W),rnd(0,H),{speed:1,sight:1,size:1},0));
   for(let i=0;i<120;i++)food.push({x:rnd(0,W),y:rnd(0,H)});
 }
@@ -100,10 +102,28 @@ function step(){
     b.e-=.05*b.g.size*b.g.speed*b.g.speed+.02*b.g.sight+.03;
     if(best&&bd<(r+3)*(r+3)){food.splice(food.indexOf(best),1);b.e+=12}
     const cap=100*b.g.size;
-    if(b.e>cap){b.e/=2;babies.push(mkBug(b.x,b.y,mutate(b.g),b.gen+1))}
+    if(b.e>cap){b.e/=2;const k=mkBug(b.x,b.y,mutate(b.g),b.gen+1);k.e=b.e;babies.push(k)}
   }
+  // predators: hunt bugs; bugs with big sight get a head start fleeing
+  const pb=[];
+  for(const p of preds){
+    let best=null,bd=(60*p.g.sight)**2;
+    for(const b of bugs){if(b.e<=0)continue;const dx=b.x-p.x,dy=b.y-p.y,d=dx*dx+dy*dy;if(d<bd){bd=d;best=b}}
+    if(best){let da=Math.atan2(best.y-p.y,best.x-p.x)-p.a;da=Math.atan2(Math.sin(da),Math.cos(da));p.a+=clamp(da,-.2,.2)}
+    else p.a+=rnd(-.2,.2);
+    const v=1.5*p.g.speed;
+    p.x+=Math.cos(p.a)*v;p.y+=Math.sin(p.a)*v;
+    if(p.x<0||p.x>W)p.a=Math.PI-p.a;if(p.y<0||p.y>H)p.a=-p.a;
+    p.x=clamp(p.x,0,W);p.y=clamp(p.y,0,H);
+    p.e-=.07*p.g.speed*p.g.speed+.03*p.g.sight+.06;
+    if(best&&bd<81){best.e=0;p.e+=24+best.g.size*12}
+    if(p.e>200){p.e/=2;const k=mkBug(p.x,p.y,mutate(p.g),p.gen+1);k.e=p.e;pb.push(k)}
+  }
+  preds=preds.filter(p=>p.e>0).concat(pb);
+  // prey that can see a predator nearby turns away from it
+  for(const b of bugs){for(const p of preds){const dx=b.x-p.x,dy=b.y-p.y;if(dx*dx+dy*dy<(35*b.g.sight)**2){b.a=Math.atan2(dy,dx);break}}}
   bugs=bugs.filter(b=>b.e>0).concat(babies);
-  if(t%20===0){hist.push(bugs.length);if(hist.length>300)hist.shift()}
+  if(t%20===0){hist.push(bugs.length);phist.push(preds.length);if(hist.length>300){hist.shift();phist.shift()}}
 }
 function draw(){
   ctx.fillStyle='#0b0f0a';ctx.fillRect(0,0,W,H);
@@ -118,6 +138,10 @@ function draw(){
     ctx.moveTo(r,-r*.4);ctx.lineTo(r*2,-r);ctx.moveTo(r,r*.4);ctx.lineTo(r*2,r);ctx.stroke();
     ctx.restore();
   }
+  for(const p of preds){
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);ctx.fillStyle='#ff5a3c';
+    ctx.beginPath();ctx.moveTo(9,0);ctx.lineTo(-6,-6);ctx.lineTo(-3,0);ctx.lineTo(-6,6);ctx.closePath();ctx.fill();ctx.restore();
+  }
   if(bugs.length===0){ctx.fillStyle='#e6ecd8';ctx.font='20px monospace';ctx.fillText('extinct. hit reset.',W/2-100,H/2)}
   // stats
   const n=bugs.length||1,avg=k=>(bugs.reduce((s,b)=>s+b.g[k],0)/n).toFixed(2);
@@ -131,11 +155,14 @@ function draw(){
   hx.clearRect(0,0,hc.width,hc.height);
   const mx=Math.max(10,...hist);hx.strokeStyle='#c9e265';hx.beginPath();
   hist.forEach((v,i)=>{const x=i/300*hc.width,y=hc.height-v/mx*(hc.height-4);i?hx.lineTo(x,y):hx.moveTo(x,y)});hx.stroke();
+  hx.strokeStyle='#ff5a3c';hx.beginPath();phist.forEach((v,i)=>{const x=i/300*hc.width,y=hc.height-v/mx*(hc.height-4);i?hx.lineTo(x,y):hx.moveTo(x,y)});hx.stroke();
+  document.getElementById('pn').textContent=preds.length;
 }
 function loop(){if(!paused)for(let i=0;i<speed;i++)step();draw();requestAnimationFrame(loop)}
 document.getElementById('pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'play':'pause'};
 document.getElementById('fast').onclick=e=>{speed=speed>=8?1:speed*2;e.target.textContent='speed ×'+speed};
 document.getElementById('reset').onclick=reset;
+document.getElementById('addp').onclick=()=>{for(let i=0;i<6;i++)preds.push(mkBug(rnd(0,W),rnd(0,H),{speed:1,sight:1,size:1},0))};
 cv.addEventListener('pointerdown',e=>{
   const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
   for(let i=0;i<25;i++)food.push({x:clamp(x+rnd(-25,25),0,W),y:clamp(y+rnd(-25,25),0,H)});
